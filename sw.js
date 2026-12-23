@@ -1,4 +1,4 @@
-const CACHE = 'uma-poker-lab-v2';
+const CACHE = 'uma-poker-lab-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', event => {
