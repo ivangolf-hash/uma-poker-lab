@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="Herramienta local de cámara y diagnóstico para un proyecto académico de visión por computador.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>UMA Poker Lab · Cámara</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#151f30;--line:#2b3a50;--text:#f4f7fb;--muted:#a9b6c8;--accent:#69d3ad;--warn:#ffd27a}
+    *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+    main{max-width:760px;margin:auto;padding:18px 14px 36px} header{padding:10px 2px 16px} h1{font-size:1.45rem;margin:0 0 5px} .sub{color:var(--muted);font-size:.92rem}
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+    .video-wrap{position:relative;background:#05080e;border-radius:12px;overflow:hidden;aspect-ratio:9/16;max-height:62vh;display:grid;place-items:center}
+    video{width:100%;height:100%;object-fit:contain;background:#05080e} .placeholder{position:absolute;color:var(--muted);text-align:center;padding:24px}
+    .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px} button{border:0;border-radius:12px;padding:14px 12px;font-weight:700;font-size:1rem;background:var(--accent);color:#082018} button.secondary{background:#29384d;color:var(--text)} button:disabled{opacity:.45}
+    .status{display:flex;align-items:center;gap:9px;font-weight:650}.dot{width:10px;height:10px;border-radius:50%;background:#7d8796}.dot.on{background:var(--accent);box-shadow:0 0 12px #69d3ad88}
+    .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.metric{background:#0d1726;border-radius:10px;padding:10px}.metric b{display:block;font-size:1.15rem}.metric span{font-size:.76rem;color:var(--muted)}
+    label{display:block;color:var(--muted);font-size:.9rem;margin:14px 0 6px} input[type=range]{width:100%} .note{font-size:.88rem;line-height:1.45;color:var(--muted)} .good{color:var(--accent)} .warning{color:var(--warn)}
+    .checks{padding-left:19px;color:var(--muted);line-height:1.6} footer{font-size:.78rem;color:#8290a4;text-align:center;padding:15px}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>UMA Poker Lab</h1>
+    <div class="sub">Fase 1 · Cámara y diagnóstico en directo</div>
+  </header>
+  <section class="panel">
+    <div class="status"><span id="dot" class="dot"></span><span id="statusText">Cámara detenida</span></div>
+    <div class="video-wrap" style="margin-top:12px">
+      <video id="video" autoplay muted playsinline></video>
+      <div id="placeholder" class="placeholder">Pulsa «Iniciar cámara» y permite el acceso cuando Chrome lo solicite.</div>
+    </div>
+    <div class="actions">
+      <button id="start">Iniciar cámara</button>
+      <button id="stop" class="secondary" disabled>Detener cámara</button>
+    </div>
+    <label for="zoom">Zoom (si el móvil lo permite): <strong id="zoomValue">1×</strong></label>
+    <input id="zoom" type="range" min="1" max="1" step="0.1" value="1" disabled>
+    <div class="metrics">
+      <div class="metric"><b id="fps">—</b><span>FPS aproximados</span></div>
+      <div class="metric"><b id="resolution">—</b><span>Resolución</span></div>
+      <div class="metric"><b id="elapsed">0 s</b><span>Tiempo activa</span></div>
+    </div>
+  </section>
+  <section class="panel">
+    <strong>Comprobaciones</strong>
+    <ul class="checks">
+      <li id="secureCheck">Comprobando conexión segura…</li>
+      <li id="cameraCheck">La cámara aún no se ha iniciado.</li>
+      <li id="privacyCheck" class="good">No se graba, no se guarda y no se envía vídeo a ningún servidor.</li>
+    </ul>
+    <p id="message" class="note">Coloca el Samsung estable frente al iPhone, evita reflejos y procura que la pantalla quede dentro del encuadre. Ajusta la distancia antes de intentar reconocer cartas.</p>
+  </section>
+  <section class="panel">
+    <strong>Qué incluye esta versión</strong>
+    <p class="note">Vista previa de cámara trasera, medición orientativa de fluidez, resolución detectada y control de zoom cuando Android lo permite. Esta versión todavía no reconoce cartas ni calcula jugadas.</p>
+    <p class="note warning">Para activar la cámara, la página debe abrirse mediante HTTPS (por ejemplo, GitHub Pages). No funciona correctamente abriendo el archivo directamente desde Descargas.</p>
+  </section>
+  <footer>Prototipo académico · Procesamiento local de la vista previa · Sin grabación</footer>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const video = $('video'); let stream = null, track = null, raf = 0, startAt = 0, frames = 0, lastFpsAt = 0, timer = null;
+  const setStatus = (on, text) => { $('dot').classList.toggle('on', on); $('statusText').textContent = text; };
+  $('secureCheck').textContent = window.isSecureContext ? 'Conexión segura (HTTPS): correcta.' : 'Conexión no segura: abre esta web mediante HTTPS.';
+  $('secureCheck').className = window.isSecureContext ? 'good' : 'warning';
+  function stopCamera(){
+    cancelAnimationFrame(raf); clearInterval(timer);
+    if(stream) stream.getTracks().forEach(t => t.stop());
+    stream=null; track=null; video.srcObject=null; $('placeholder').hidden=false;
+    $('start').disabled=false; $('stop').disabled=true; $('zoom').disabled=true;
+    $('fps').textContent='—'; $('resolution').textContent='—'; $('elapsed').textContent='0 s';
+    $('cameraCheck').textContent='La cámara está detenida.'; setStatus(false,'Cámara detenida');
+  }
+  async function startCamera(){
+    if(!window.isSecureContext || !navigator.mediaDevices?.getUserMedia){ $('message').textContent='No se puede acceder a la cámara. Comprueba que has abierto la web con HTTPS y que Chrome está actualizado.'; return; }
+    $('start').disabled=true; $('message').textContent='Solicitando permiso para usar la cámara…';
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:15,max:30}}});
+      track=stream.getVideoTracks()[0]; video.srcObject=stream; await video.play(); $('placeholder').hidden=true;
+      const settings=track.getSettings(); $('resolution').textContent=(settings.width||'?')+'×'+(settings.height||'?');
+      const caps=track.getCapabilities?.();
+      if(caps?.zoom){ $('zoom').min=caps.zoom.min; $('zoom').max=caps.zoom.max; $('zoom').step=caps.zoom.step||0.1; $('zoom').value=settings.zoom||caps.zoom.min; $('zoom').disabled=false; $('zoomValue').textContent=Number($('zoom').value).toFixed(1)+'×'; }
+      $('stop').disabled=false; setStatus(true,'Cámara activa'); $('cameraCheck').textContent='Cámara trasera activa. Mantén el móvil estable.';
+      $('message').textContent='Comprueba que se ve la pantalla completa del iPhone y que los números y cartas se distinguen con claridad.';
+      startAt=Date.now(); frames=0; lastFpsAt=performance.now();
+      const tick=now=>{ if(!stream)return; frames++; if(now-lastFpsAt>=2000){ $('fps').textContent=Math.round(frames*1000/(now-lastFpsAt)); frames=0; lastFpsAt=now; } raf=requestAnimationFrame(tick); };
+      raf=requestAnimationFrame(tick); timer=setInterval(()=>{$('elapsed').textContent=Math.floor((Date.now()-startAt)/1000)+' s';},1000);
+      track.addEventListener('ended',stopCamera);
+    }catch(err){ stopCamera(); $('message').textContent = err.name==='NotAllowedError' ? 'Has denegado el permiso. En Chrome, toca el icono junto a la dirección web y permite Cámara.' : 'No se pudo iniciar la cámara: '+err.message; $('cameraCheck').textContent='Error al acceder a la cámara.'; }
+  }
+  $('start').addEventListener('click',startCamera); $('stop').addEventListener('click',stopCamera);
+  $('zoom').addEventListener('input',async e=>{ if(!track)return; const z=Number(e.target.value); $('zoomValue').textContent=z.toFixed(1)+'×'; try{await track.applyConstraints({advanced:[{zoom:z}]});}catch(_){$('message').textContent='Este dispositivo no permite cambiar el zoom desde la página.';} });
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden && stream) $('message').textContent='Chrome está en segundo plano. Vuelve a esta pestaña para comprobar la cámara.'; });
+  if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+})();
+</script>
+</body>
+</html>

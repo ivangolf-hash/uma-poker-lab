@@ -1,0 +1,46 @@
+UMA POKER LAB — PRIMERA VERSION
+================================
+
+QUÉ HACE
+- Abre la cámara trasera del Samsung M12 desde Chrome.
+- Muestra la imagen en directo del iPhone.
+- Mide FPS aproximados, resolución y tiempo de cámara activa.
+- Permite detener la cámara y ajustar zoom si el teléfono lo admite.
+- No graba vídeo, no guarda fotografías y no transmite imágenes a Internet.
+
+IMPORTANTE
+Esta es la FASE 1: cámara y diagnóstico. Todavía NO reconoce cartas, no interpreta la mesa y no recomienda acciones. Esas funciones requieren desarrollo y validación posterior.
+
+PASOS PARA PUBLICAR GRATIS CON GITHUB PAGES
+1. En un ordenador, entra en https://github.com e inicia sesión (o crea una cuenta gratuita).
+2. Pulsa el signo + de arriba a la derecha y elige New repository.
+3. Escribe como nombre: uma-poker-lab
+4. Selecciona Public y pulsa Create repository.
+5. En la página del repositorio, pulsa Add file > Upload files.
+6. Descomprime el ZIP en el ordenador. Arrastra index.html, manifest.webmanifest y sw.js (y este LEEME si quieres) a GitHub.
+7. Pulsa Commit changes.
+8. En el repositorio, entra en Settings > Pages.
+9. En Build and deployment, elige Deploy from a branch. En Branch selecciona main y / (root). Pulsa Save.
+10. Espera uno o dos minutos. GitHub mostrará una dirección parecida a:
+    https://TU-USUARIO.github.io/uma-poker-lab/
+
+CÓMO ABRIRLO EN EL SAMSUNG M12
+1. Conecta el Samsung a Internet.
+2. Abre Chrome y escribe la dirección de GitHub Pages que te ha dado GitHub.
+3. Pulsa Iniciar cámara.
+4. Cuando Android pregunte, elige Permitir.
+5. Coloca el Samsung frente al iPhone Air con la pantalla completa dentro de la imagen.
+6. Para terminar, pulsa Detener cámara.
+
+INSTALAR COMO ICONO (OPCIONAL)
+En Chrome, abre el menú de tres puntos y elige Instalar aplicación o Añadir a pantalla de inicio, si aparece esa opción.
+
+SI NO FUNCIONA
+- Comprueba que la dirección empieza por https://
+- En Chrome, toca el icono situado a la izquierda de la dirección web > Permisos > Cámara > Permitir.
+- Cierra otras aplicaciones que estén usando la cámara.
+- Recarga la página.
+- Si la imagen sale negra, reinicia Chrome y vuelve a permitir la cámara.
+
+PRIVACIDAD
+La aplicación usa la cámara mediante el navegador. El vídeo solo se muestra en la propia página. No hay código de subida ni grabación. GitHub aloja los archivos de la aplicación, no el vídeo de la cámara.
