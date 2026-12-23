@@ -130,7 +130,7 @@
   let stream = null, track = null, frameHandle = null, timer = null;
   let startAt = 0, frameCount = 0, fpsWindowStart = 0, lastMediaTime = -1;
   let ocrWorker = null, ocrBusy = false;
-
+  let handState = null;
   const setStatus = (on, text) => {
     $('dot').classList.toggle('on', on);
     $('statusText').textContent = text;
@@ -244,36 +244,61 @@
     return ocrWorker;
   }
 
-  async function analyzeCurrentFrame() {
-    if (!stream || ocrBusy || !video.videoWidth) return;
-    ocrBusy = true;
-    $('readFrame').disabled = true;
-    $('ocrProgress').style.width = '0%';
-    $('ocrStatus').textContent = 'Preparando una captura temporal…';
-    try {
-      const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 1000 / video.videoWidth);
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      const ctx = canvas.getContext('2d', {willReadFrequently:true});
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const worker = await getOcrWorker();
-      $('ocrStatus').textContent = 'Leyendo el texto de la imagen…';
-      const result = await worker.recognize(canvas);
-      const raw = (result.data.text || '').trim();
-      $('ocrText').textContent = raw || 'No se ha detectado texto legible. Prueba a mejorar el enfoque, reducir reflejos o acercar el Samsung.';
-      const nums = [...new Set((raw.match(/(?:\d+[.,]?\d*|\b[A-KQJ]\b)/gi) || []).map(x => x.trim()))].slice(0, 30);
-      $('ocrNumbers').innerHTML = nums.length ? nums.map(n => '<span class="pill"></span>').join('') : '<span class="pill">No se detectaron cifras</span>';
-      [...$('ocrNumbers').querySelectorAll('.pill')].forEach((el, i) => el.textContent = nums[i]);
-      $('ocrStatus').textContent = 'Lectura terminada. Comprueba visualmente cada dato: el OCR puede equivocarse.';
-      $('ocrProgress').style.width = '100%';
-    } catch (err) {
-      $('ocrStatus').textContent = 'No se pudo completar el análisis: ' + err.message;
-    } finally {
-      ocrBusy = false;
-      $('readFrame').disabled = !stream;
+async function analyzeCurrentFrame() {
+  if (!stream || ocrBusy || !video.videoWidth) return;
+
+  ocrBusy = true;
+  $('readFrame').disabled = true;
+  $('ocrProgress').style.width = '0%';
+  $('ocrStatus').textContent = 'Enviando captura para análisis con Gemini…';
+
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+    const imageBase64 = dataUrl.split(',')[1];
+
+    const response = await fetch(
+      'https://uma-poker-api.ivangolf.workers.dev/',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          imageBase64,
+          mimeType: 'image/jpeg',
+          previousState: handState
+        })
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.detail || result.error || 'Error en el análisis');
     }
+
+    handState = result.analysis;
+
+    $('ocrText').textContent = JSON.stringify(handState, null, 2);
+    $('ocrNumbers').textContent = 'Análisis recibido correctamente.';
+    $('ocrStatus').textContent = 'Análisis Gemini terminado. Comprueba los datos reconocidos.';
+    $('ocrProgress').style.width = '100%';
+
+  } catch (err) {
+    $('ocrStatus').textContent = 'Error: ' + err.message;
+    $('ocrText').textContent = 'No se ha podido analizar la captura.';
+  } finally {
+    ocrBusy = false;
+    $('readFrame').disabled = !stream;
   }
+}
 
   async function startCamera() {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
