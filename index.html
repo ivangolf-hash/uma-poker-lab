@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101827">
-  <meta name="description" content="UMA Poker Lab: cámara local y diagnóstico de imagen.">
+  <meta name="description" content="UMA Poker Lab: cámara local y lectura experimental de pantalla.">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>UMA Poker Lab · Cámara</title>
+  <title>UMA Poker Lab · Lectura experimental</title>
   <style>
     :root{color-scheme:dark;--bg:#0b1220;--panel:#151f30;--line:#2b3a50;--text:#f4f7fb;--muted:#a9b6c8;--accent:#69d3ad;--warn:#ffd27a}
     *{box-sizing:border-box}
@@ -40,13 +40,17 @@
     .checks{padding-left:19px;color:var(--muted);line-height:1.6}
     footer{font-size:.78rem;color:#8290a4;text-align:center;padding:15px}
     .small{font-size:.78rem;color:var(--muted);margin-top:6px}
+    .ocr-result{white-space:pre-wrap;overflow-wrap:anywhere;background:#0d1726;border-radius:10px;padding:12px;min-height:72px;font-size:.9rem;line-height:1.45}
+    .progress{height:7px;background:#29384d;border-radius:99px;overflow:hidden;margin:10px 0}
+    .progress>span{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+    .pill{display:inline-block;padding:4px 8px;border-radius:99px;background:#26364b;color:#dce7f5;font-size:.75rem;margin:3px 4px 3px 0}
   </style>
 </head>
 <body>
 <main>
   <header>
     <h1>UMA Poker Lab</h1>
-    <div class="sub">Fase 1 · Cámara y diagnóstico de imagen</div>
+    <div class="sub">Fase 2 · Captura local y reconocimiento experimental de texto</div>
   </header>
 
   <section class="panel">
@@ -92,6 +96,19 @@
   </section>
 
   <section class="panel">
+    <strong>Lectura experimental de la pantalla</strong>
+    <p class="note">Haz una captura puntual de lo que ve la cámara. El OCR intentará leer texto y cifras visibles. Esta primera prueba todavía no identifica de forma fiable los palos de las cartas ni calcula jugadas.</p>
+    <button id="readFrame" disabled>Analizar imagen actual</button>
+    <div class="progress"><span id="ocrProgress"></span></div>
+    <div id="ocrStatus" class="small">Inicia la cámara para habilitar el análisis.</div>
+    <label>Texto detectado</label>
+    <div id="ocrText" class="ocr-result">Todavía no hay ninguna lectura.</div>
+    <label>Posibles cifras encontradas</label>
+    <div id="ocrNumbers"><span class="pill">Sin datos</span></div>
+    <p class="small">La imagen se procesa en el navegador del Samsung. La primera vez se descarga el motor OCR y el modelo de idioma desde Internet; la imagen capturada no se envía a esos servidores. No se guarda la captura.</p>
+  </section>
+
+  <section class="panel">
     <strong>Consejos para obtener una imagen clara</strong>
     <ul class="checks">
       <li>Limpia la lente trasera antes de empezar.</li>
@@ -100,7 +117,7 @@
       <li>Si la imagen se ve poco definida, prueba a acercar ligeramente el Samsung antes de aumentar el zoom.</li>
       <li>Empieza con 720p; utiliza 1080p solo si funciona con fluidez.</li>
     </ul>
-    <p class="note warning">Esta versión no reconoce cartas, no interpreta la mesa y no calcula jugadas.</p>
+    <p class="note warning">Lectura experimental: el OCR puede confundir caracteres. Aún no reconoce palos, no confirma cartas y no interpreta automáticamente una mano de póker.</p>
   </section>
 
   <footer>Prototipo académico · Cámara local · Sin grabación ni transmisión</footer>
@@ -112,6 +129,7 @@
   const video = $('video');
   let stream = null, track = null, frameHandle = null, timer = null;
   let startAt = 0, frameCount = 0, fpsWindowStart = 0, lastMediaTime = -1;
+  let ocrWorker = null, ocrBusy = false;
 
   const setStatus = (on, text) => {
     $('dot').classList.toggle('on', on);
@@ -159,6 +177,7 @@
     $('guide').hidden = true;
     $('start').disabled = false;
     $('stop').disabled = true;
+    $('readFrame').disabled = true;
     $('resolutionMode').disabled = false;
     $('zoom').disabled = true;
     $('fps').textContent = '—';
@@ -204,6 +223,58 @@
     }
   }
 
+  async function getOcrWorker() {
+    if (ocrWorker) return ocrWorker;
+    $('ocrStatus').textContent = 'Cargando motor de reconocimiento (solo la primera vez)…';
+    if (!window.Tesseract) {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('No se pudo descargar el motor OCR. Comprueba Internet.'));
+        document.head.appendChild(script);
+      });
+    }
+    ocrWorker = await Tesseract.createWorker('eng', 1, {
+      logger: info => {
+        if (info.status) $('ocrStatus').textContent = 'OCR: ' + info.status;
+        if (typeof info.progress === 'number') $('ocrProgress').style.width = Math.round(info.progress * 100) + '%';
+      }
+    });
+    return ocrWorker;
+  }
+
+  async function analyzeCurrentFrame() {
+    if (!stream || ocrBusy || !video.videoWidth) return;
+    ocrBusy = true;
+    $('readFrame').disabled = true;
+    $('ocrProgress').style.width = '0%';
+    $('ocrStatus').textContent = 'Preparando una captura temporal…';
+    try {
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 1000 / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      const ctx = canvas.getContext('2d', {willReadFrequently:true});
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const worker = await getOcrWorker();
+      $('ocrStatus').textContent = 'Leyendo el texto de la imagen…';
+      const result = await worker.recognize(canvas);
+      const raw = (result.data.text || '').trim();
+      $('ocrText').textContent = raw || 'No se ha detectado texto legible. Prueba a mejorar el enfoque, reducir reflejos o acercar el Samsung.';
+      const nums = [...new Set((raw.match(/(?:\d+[.,]?\d*|\b[A-KQJ]\b)/gi) || []).map(x => x.trim()))].slice(0, 30);
+      $('ocrNumbers').innerHTML = nums.length ? nums.map(n => '<span class="pill"></span>').join('') : '<span class="pill">No se detectaron cifras</span>';
+      [...$('ocrNumbers').querySelectorAll('.pill')].forEach((el, i) => el.textContent = nums[i]);
+      $('ocrStatus').textContent = 'Lectura terminada. Comprueba visualmente cada dato: el OCR puede equivocarse.';
+      $('ocrProgress').style.width = '100%';
+    } catch (err) {
+      $('ocrStatus').textContent = 'No se pudo completar el análisis: ' + err.message;
+    } finally {
+      ocrBusy = false;
+      $('readFrame').disabled = !stream;
+    }
+  }
+
   async function startCamera() {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       $('message').textContent = 'No se puede acceder a la cámara. Abre la aplicación mediante HTTPS y utiliza Chrome actualizado.';
@@ -229,6 +300,7 @@
       updateActualSettings();
 
       $('stop').disabled = false;
+      $('readFrame').disabled = false;
       setStatus(true, 'Cámara activa');
       $('cameraCheck').textContent = 'Cámara trasera activa.';
       $('imageCheck').textContent = 'Comprueba que los bordes de la pantalla del iPhone se ven definidos y completos.';
@@ -251,6 +323,7 @@
   }
 
   $('start').addEventListener('click', startCamera);
+  $('readFrame').addEventListener('click', analyzeCurrentFrame);
   $('stop').addEventListener('click', stopCamera);
 
   $('resolutionMode').addEventListener('change', async () => {
