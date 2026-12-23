@@ -342,6 +342,9 @@ function calculatePokerEquity(state, simulations = 10000) {
       simulations * 100
   };
 }
+
+window.evaluateFiveCards = evaluateFiveCards;
+window.calculatePokerEquity = calculatePokerEquity;
   
   const setStatus = (on, text) => {
     $('dot').classList.toggle('on', on);
