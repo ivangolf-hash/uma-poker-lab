@@ -131,6 +131,218 @@
   let startAt = 0, frameCount = 0, fpsWindowStart = 0, lastMediaTime = -1;
   let ocrWorker = null, ocrBusy = false;
   let handState = null;
+// MOTOR MATEMÁTICO TEXAS HOLD'EM
+
+const POKER_RANKS = {
+  '2': 2, '3': 3, '4': 4, '5': 5,
+  '6': 6, '7': 7, '8': 8, '9': 9,
+  '10': 10, T: 10, J: 11, Q: 12,
+  K: 13, A: 14
+};
+
+function parsePokerCard(card) {
+  const match = String(card).trim().match(/^(10|[2-9TJQKA])([cdhs])$/i);
+  if (!match) throw new Error('Carta no válida: ' + card);
+
+  return {
+    rank: POKER_RANKS[match[1].toUpperCase()],
+    suit: match[2].toLowerCase()
+  };
+}
+
+function evaluateFiveCards(cards) {
+  const ranks = cards.map(c => c.rank).sort((a, b) => b - a);
+  const counts = {};
+
+  ranks.forEach(r => counts[r] = (counts[r] || 0) + 1);
+
+  const groups = Object.entries(counts)
+    .map(([rank, count]) => ({
+      rank: Number(rank),
+      count
+    }))
+    .sort((a, b) =>
+      b.count - a.count || b.rank - a.rank
+    );
+
+  const flush = cards.every(c => c.suit === cards[0].suit);
+
+  const unique = [...new Set(ranks)];
+  let straightHigh = 0;
+
+  if (unique.length === 5) {
+    if (unique[0] - unique[4] === 4) {
+      straightHigh = unique[0];
+    } else if (unique.join(',') === '14,5,4,3,2') {
+      straightHigh = 5;
+    }
+  }
+
+  if (flush && straightHigh === 14) return [9, 14];
+  if (flush && straightHigh) return [8, straightHigh];
+
+  if (groups[0].count === 4)
+    return [7, groups[0].rank, groups[1].rank];
+
+  if (groups[0].count === 3 && groups[1].count === 2)
+    return [6, groups[0].rank, groups[1].rank];
+
+  if (flush) return [5, ...ranks];
+  if (straightHigh) return [4, straightHigh];
+
+  if (groups[0].count === 3)
+    return [3, groups[0].rank, ...groups.slice(1).map(g => g.rank).sort((a,b) => b-a)];
+
+  if (groups[0].count === 2 && groups[1].count === 2)
+    return [2, groups[0].rank, groups[1].rank, groups[2].rank];
+
+  if (groups[0].count === 2)
+    return [1, groups[0].rank, ...groups.slice(1).map(g => g.rank).sort((a,b) => b-a)];
+
+  return [0, ...ranks];
+}
+
+function comparePokerScores(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const difference = (a[i] || 0) - (b[i] || 0);
+    if (difference !== 0) return Math.sign(difference);
+  }
+  return 0;
+}
+
+function evaluateBestPokerHand(cards) {
+  if (cards.length < 5 || cards.length > 7)
+    throw new Error('Se necesitan entre 5 y 7 cartas.');
+
+  let best = null;
+
+  for (let a = 0; a < cards.length - 4; a++)
+  for (let b = a + 1; b < cards.length - 3; b++)
+  for (let c = b + 1; c < cards.length - 2; c++)
+  for (let d = c + 1; d < cards.length - 1; d++)
+  for (let e = d + 1; e < cards.length; e++) {
+    const score = evaluateFiveCards([
+      cards[a], cards[b], cards[c], cards[d], cards[e]
+    ]);
+
+    if (!best || comparePokerScores(score, best) > 0)
+      best = score;
+  }
+
+  return best;
+}
+
+function createPokerDeck() {
+  const deck = [];
+  const suits = ['c', 'd', 'h', 's'];
+
+  for (let rank = 2; rank <= 14; rank++) {
+    for (const suit of suits) {
+      deck.push({ rank, suit });
+    }
+  }
+
+  return deck;
+}
+
+function shufflePokerDeck(deck) {
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+function calculatePokerEquity(state, simulations = 10000) {
+  if (!state || !Array.isArray(state.holeCards) ||
+      !Array.isArray(state.communityCards)) {
+    throw new Error('No hay cartas reconocidas.');
+  }
+
+  const hero = state.holeCards.map(parsePokerCard);
+  const board = state.communityCards.map(parsePokerCard);
+
+  if (hero.length !== 2 || board.length > 5)
+    throw new Error('Número de cartas incorrecto.');
+
+  const known = [...hero, ...board];
+  const knownKeys = known.map(c => c.rank + c.suit);
+
+  if (new Set(knownKeys).size !== knownKeys.length)
+    throw new Error('Hay cartas duplicadas.');
+
+  const players = Array.isArray(state.players) ? state.players : [];
+
+  const opponents = players.filter(p =>
+    String(p.name).toLowerCase() !== 'hero' &&
+    String(p.status || 'active').toLowerCase() !== 'folded'
+  ).length || 1;
+
+  if (opponents < 1 || opponents > 9)
+    throw new Error('Número de rivales no válido.');
+
+  const wins = { win: 0, tie: 0, loss: 0 };
+
+  for (let trial = 0; trial < simulations; trial++) {
+    const deck = shufflePokerDeck(
+      createPokerDeck().filter(c =>
+        !knownKeys.includes(c.rank + c.suit)
+      )
+    );
+
+    const rivalHands = [];
+
+    for (let i = 0; i < opponents; i++) {
+      rivalHands.push([deck.pop(), deck.pop()]);
+    }
+
+    const finalBoard = [...board];
+
+    while (finalBoard.length < 5)
+      finalBoard.push(deck.pop());
+
+    const heroScore = evaluateBestPokerHand([
+      ...hero, ...finalBoard
+    ]);
+
+    let bestRival = null;
+    let tiedRivals = 0;
+
+    for (const hand of rivalHands) {
+      const score = evaluateBestPokerHand([
+        ...hand, ...finalBoard
+      ]);
+
+      const comparison = bestRival
+        ? comparePokerScores(score, bestRival)
+        : 1;
+
+      if (comparison > 0) {
+        bestRival = score;
+        tiedRivals = 0;
+      } else if (comparison === 0) {
+        tiedRivals++;
+      }
+    }
+
+    const result = comparePokerScores(heroScore, bestRival);
+
+    if (result > 0) wins.win++;
+    else if (result < 0) wins.loss++;
+    else wins.tie++;
+  }
+
+  return {
+    opponents,
+    simulations,
+    win: wins.win / simulations * 100,
+    tie: wins.tie / simulations * 100,
+    loss: wins.loss / simulations * 100,
+    equity: (wins.win + wins.tie / (opponents + 1)) /
+      simulations * 100
+  };
+}
+  
   const setStatus = (on, text) => {
     $('dot').classList.toggle('on', on);
     $('statusText').textContent = text;
